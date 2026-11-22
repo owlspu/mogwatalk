@@ -57,6 +57,7 @@
     display: flex; justify-content: space-between; align-items: center;
     font-size: 12.5px; color: var(--anon-bg);
   }
+  .admin-stats { color: var(--muted); margin-top: 2px; }
   .admin-bar button {
     background: transparent; border: 1px solid var(--line); color: var(--muted);
     border-radius: 999px; padding: 3px 10px; font: inherit; cursor: pointer;
@@ -233,7 +234,10 @@
     </div>
   </div>
   <div class="admin-bar" id="adminBar" hidden>
-    <span>관리자 모드 · 오른쪽 말풍선을 눌러 답장</span>
+    <div>
+      <div>관리자 모드 · 오른쪽 말풍선을 눌러 답장</div>
+      <div class="admin-stats" id="adminStats"></div>
+    </div>
     <button type="button" id="logoutBtn">나가기</button>
   </div>
 </header>
@@ -295,10 +299,10 @@
   // 밤하늘 별: 색은 원하는 만큼 추가/삭제 가능, 배경색은 맨 위 CSS의 --bg
   const STAR_COLORS = ["#B2B8FF", "#B3FFEF", "#CAFFBD", "#F4FFC6", "#FFF5D7", "#FFE4F4", "#F9FFFC"];
   const STAR_DENSITY = 1 / 1400;  // 숫자가 클수록 별이 많아짐 (1/700이면 2배)
-  const BIG_STAR_RATIO = 0.35;    // 2px 별의 비율 (나머지는 1px)
-  const TWINKLE_RATIO = 0.45;     // 반짝이는 별의 비율 (0이면 반짝임 끄기)
+  const BIG_STAR_RATIO = 0.25;    // 2px 별의 비율 (나머지는 1px)
+  const TWINKLE_RATIO = 0.35;     // 반짝이는 별의 비율 (0이면 반짝임 끄기)
   const METEOR_ON = true;         // 별똥별 켜기/끄기
-  const METEOR_EVERY = [6, 20];   // 별똥별 간격(초): 6~15초 사이 랜덤
+  const METEOR_EVERY = [6, 15];   // 별똥별 간격(초): 6~15초 사이 랜덤
   /* ================ */
 
   const $ = (id) => document.getElementById(id);
@@ -354,17 +358,35 @@
     return res.json();
   }
 
-  async function fetchItems() {
-    if (DEMO) return demoItems.filter((it) => adminKey || (!it.hidden && (!it.secret || it.mine)));
+  // 처음 들어올 때만 방문으로 셈 (같은 브라우저는 하루 1명)
+  function visitParams() {
+    const d = new Date();
+    const today = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+    const isNew = store.get("mogwa_visit") !== today;
+    store.set("mogwa_visit", today);
+    return "&visit=1" + (isNew ? "&new=1" : "");
+  }
+
+  function showStats(st) {
+    if (!st) return;
+    $("adminStats").textContent = `오늘 방문 ${st.todayVisitors}명 (조회 ${st.todayViews}) · 누적 ${st.totalVisitors}명`;
+  }
+
+  async function fetchItems(firstLoad) {
+    if (DEMO) {
+      if (adminKey) showStats({ todayVisitors: 12, todayViews: 19, totalVisitors: 57 });
+      return demoItems.filter((it) => adminKey || (!it.hidden && (!it.secret || it.mine)));
+    }
     if (adminKey) {
       const d = await post({ action: "list", key: adminKey });
       if (!d.ok) {
         if (d.error === "auth") { logout(); toast("비밀번호가 맞지 않아요"); }
         throw new Error(d.error);
       }
+      showStats(d.stats);
       return d.items || [];
     }
-    const res = await fetch(API_URL + "?vid=" + encodeURIComponent(vid));
+    const res = await fetch(API_URL + "?vid=" + encodeURIComponent(vid) + (firstLoad ? visitParams() : ""));
     const d = await res.json();
     return d.items || [];
   }
@@ -434,11 +456,11 @@
     window.scrollTo(0, document.body.scrollHeight);
   }
 
-  async function refresh(goBottom) {
+  async function refresh(goBottom, firstLoad) {
     if (busy) return;
     const wasNear = nearBottom();
     try {
-      items = await fetchItems();
+      items = await fetchItems(firstLoad);
       const changed = render(false);
       if (goBottom || (changed && wasNear)) scrollBottom();
     } catch (e) {
@@ -802,7 +824,7 @@
     setTimeout(() => $("pw").focus(), 50);
   }
   applyMode();
-  refresh(true);
+  refresh(true, true);
   setInterval(() => { if (!document.hidden) refresh(false); }, REFRESH_SEC * 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(false); });
 </script>
